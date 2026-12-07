@@ -7,13 +7,17 @@ const keys = new Map([
 
 export function describeTiming(profile) {
   const key = keys.get(profile.key) ?? profile.key;
-  return [
+  const rows = [
     ["开关键", key],
     ["每格停留", profile.dwell + " ms"],
     ["短按持续", profile.minHold + " 至小于 " + profile.longHold + " ms"],
     ["长按持续", "从 " + profile.longHold + " ms 起"],
     ["路径", profile.mode === "rows" ? "按行进组" : "按名称分组"],
   ];
+  if (profile.grace > 0) {
+    rows.splice(3, 0, ["过拍宽限", profile.grace + " ms：宽限内短按选同层刚离开的上一格"]);
+  }
+  return rows;
 }
 
 export function createHandout(record) {

@@ -38,7 +38,7 @@ function nameOf(id) {
 
 function fillEditor(profile) {
   draftBase = profile;
-  for (const field of ['name', 'mode', 'key', 'dwell', 'minHold', 'longHold']) {
+  for (const field of ['name', 'mode', 'key', 'dwell', 'minHold', 'longHold', 'grace']) {
     controls.namedItem(field).value = profile[field];
   }
   $('edit-items').replaceChildren(...profile.items.map(item => {
@@ -68,7 +68,7 @@ function fillEditor(profile) {
 function readEditor() {
   const draft = {...draftBase};
   for (const field of ['name', 'mode', 'key']) draft[field] = controls.namedItem(field).value;
-  for (const field of ['dwell', 'minHold', 'longHold']) {
+  for (const field of ['dwell', 'minHold', 'longHold', 'grace']) {
     draft[field] = controls.namedItem(field).valueAsNumber;
   }
   draft.items = Array.from($('edit-items').rows, row => {
@@ -104,7 +104,10 @@ function drawLayout(profile, plan) {
     return row;
   }));
   $('plan-label').textContent = profile.name + ' · ' + (profile.mode === 'rows' ? '行 → 列' : '组 → 项');
-  $('switch-guide').textContent = keyLabels[profile.key] + '是本轮开关键。聚焦板面后，短按进入或选择，长按退层或暂停，Esc 暂停。';
+  $('switch-guide').textContent = keyLabels[profile.key] + '是本轮开关键。聚焦板面后，短按进入或选择，长按退层或暂停，Esc 暂停。'
+    + (profile.grace > 0
+      ? '过拍宽限 ' + profile.grace + ' ms：节拍刚过的宽限内短按，选同层刚离开的上一格；超出宽限则选按下时的当前格；一次迟到跨过多格也只回退一格。'
+      : '');
 }
 
 function showCursor(cursor) {
@@ -118,15 +121,23 @@ function showCursor(cursor) {
   }
 }
 
+function graceNote(grace) {
+  if (!grace) return '';
+  return ' · 宽限选上一格 ' + nameOf(grace.target)
+    + '（迟到 ' + Math.round(grace.late) + ' / 宽限 ' + grace.limit + ' ms）';
+}
+
 function eventDetail(event) {
   const {detail, cursor} = event;
   const target = nameOf(cursor.id);
   switch (event.kind) {
     case 'advance': return nameOf(detail.from) + ' → ' + nameOf(detail.to) + ' · ' + detail.steps + ' 步';
-    case 'up': return detail.duration.toFixed(0) + ' ms · ' + target;
-    case 'select': return nameOf(detail.id) + (detail.goal ? (detail.match ? ' · 命中' : ' · 未命中') : '');
+    case 'down': return target + graceNote(detail.grace);
+    case 'up': return detail.duration.toFixed(0) + ' ms · ' + target + graceNote(detail.grace);
+    case 'select': return nameOf(detail.id) + (detail.goal ? (detail.match ? ' · 命中' : ' · 未命中') : '')
+      + graceNote(detail.grace);
     case 'enter':
-    case 'back': return nameOf(detail.id);
+    case 'back': return nameOf(detail.id) + graceNote(detail.grace);
     case 'cancel':
     case 'pause': return target + ' · ' + ({
       blur: '窗口失焦', focus: '离开板面', hidden: '页面隐藏', stop: '结束',
@@ -156,6 +167,17 @@ function setText(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
 }
 
+function graceCursor(lock, raw) {
+  if (lock.atRoot) {
+    const branch = practice.plan[lock.targetIndex];
+    return {branch: null, kind: 'branch', id: branch.id, ids: branch.items.map(item => item.id),
+      remaining: raw.remaining};
+  }
+  const branch = practice.plan[practice.scan.branch];
+  return {branch: branch.id, kind: 'item', id: lock.targetId, ids: [lock.targetId],
+    remaining: raw.remaining};
+}
+
 function render() {
   const phase = practice?.phase;
   const active = phase === 'running';
@@ -164,8 +186,12 @@ function render() {
   $('stop').disabled = !phase || phase === 'stopped';
   $('download').disabled = !phase;
   setText('phase', phases[phase] ?? '准备');
-  const cursor = practice?.scan.cursor(practice.now);
+  const rawCursor = practice?.scan.cursor(practice.now);
+  const graceLock = active && practice.input.downAt !== null && practice.scan.lock?.grace
+    ? practice.scan.lock : null;
+  const cursor = graceLock ? graceCursor(graceLock, rawCursor) : rawCursor;
   showCursor(phase === 'stopped' ? null : cursor);
+  surface.toggleAttribute('data-grace-lock', Boolean(graceLock));
   const remainder = phase === 'stopped' ? 0 : (cursor?.remaining ?? 0);
   $('meter').max = displayProfile.dwell;
   $('meter').value = remainder;
@@ -173,11 +199,19 @@ function render() {
   const goal = displayProfile.targets[practice?.targetIndex ?? 0];
   setText('target', goal ? '下一目标 · ' + nameOf(goal)
     : displayProfile.targets.length ? '已命中全部目标，可继续自由练习' : '自由练习');
-  setText('cue', active ? (practice.input.downAt === null ? '' : '开关按住 · ' ) + nameOf(cursor.id)
-    : phase === 'paused' ? '暂停在 ' + nameOf(cursor.id) : '');
+  let cue = '';
+  if (active) {
+    if (practice.input.downAt !== null) {
+      cue = '开关按住 · ' + nameOf(cursor.id) + (graceLock ? ' · 过拍宽限，松开选上一格' : '');
+    }
+  } else if (phase === 'paused') {
+    cue = '暂停在 ' + nameOf(cursor.id);
+  }
+  setText('cue', cue);
   const last = practice?.chosen.at(-1);
   setText('last-choice', last ? '最近选择 · ' + nameOf(last.id) +
-    (last.goal ? (last.match ? '（命中）' : '（未命中）') : '') : '尚未选择项目');
+    (last.goal ? (last.match ? '（命中）' : '（未命中）') : '') +
+    (last.grace ? '（过拍宽限）' : '') : '尚未选择项目');
   drawTrace();
 }
 

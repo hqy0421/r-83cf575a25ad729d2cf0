@@ -38,6 +38,7 @@ progress { width: 100%; height: .45rem; accent-color: var(--accent); }
 #board { display: grid; gap: .35rem; margin: .5rem 0; }
 .cell { border: 1px solid #bacbbf; background: #fdfdf8; border-radius: .4rem; min-height: 3.05rem; min-width: 0; padding: .3rem .35rem; display: grid; align-items: center; overflow-wrap: anywhere; text-align: center; font-size: .86rem; }
 .cell[data-active] { color: #1e300a; background: #d8ed9f; border: 2px solid #416222; font-weight: 700; }
+#surface[data-grace-lock] .cell[data-active] { color: #3a2a05; background: #f4df9e; border-color: #9a6b12; box-shadow: 0 0 0 2px rgba(154, 107, 18, .25); }
 #cue, .last-choice { min-height: 1.4rem; }
 fieldset { border: 0; margin: .8rem 0 0; padding: 0; min-width: 0; }
 legend { font-weight: 650; margin-bottom: .3rem; }

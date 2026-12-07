@@ -1,6 +1,7 @@
 export const STORAGE_KEY = 'switchscan.profile.v1';
 export const KEY_CODES = ['Space', 'Enter', 'KeyJ', 'KeyK'];
 export const MAX_ITEMS = 24;
+export const MAX_GRACE = 5000;
 
 function label(value, field, max) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > max) {
@@ -24,6 +25,8 @@ export function validateProfile(value) {
   const dwell = bounded(value.dwell, '停留时间', 200, 5000);
   const minHold = bounded(value.minHold, '最短按压', 0, 900);
   const longHold = bounded(value.longHold, '长按阈值', minHold + 1, 4000);
+  const graceSource = value.grace ?? value.graceMs ?? 0;
+  const grace = bounded(graceSource, '过拍宽限', 0, MAX_GRACE);
   if (!Array.isArray(value.items) || value.items.length < 1 || value.items.length > MAX_ITEMS) {
     throw new Error('板面须有 1–' + MAX_ITEMS + ' 个项目');
   }
@@ -46,7 +49,7 @@ export function validateProfile(value) {
   if (!Array.isArray(value.targets) || value.targets.some(id => !ids.has(id))) {
     throw new Error('练习目标须指向板面中的项目');
   }
-  return {version: 1, name, mode: value.mode, key: value.key, dwell, minHold, longHold,
+  return {version: 1, name, mode: value.mode, key: value.key, dwell, minHold, longHold, grace,
     items, targets: [...value.targets]};
 }
 

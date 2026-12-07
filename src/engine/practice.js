@@ -3,11 +3,23 @@ import { buildPlan, ScanClock } from './scan.js';
 import { SwitchInput } from './input.js';
 import { Journal } from '../trace/journal.js';
 
+function graceDetail(lock) {
+  if (!lock?.grace) return null;
+  return {
+    target: lock.targetId,
+    current: lock.currentId,
+    departed: lock.departedId,
+    late: lock.late,
+    limit: lock.graceLimit,
+    layer: lock.atRoot ? 'root' : 'branch',
+  };
+}
+
 export class Practice {
   constructor(profile, time) {
     this.profile = validateProfile(profile);
     this.plan = buildPlan(this.profile);
-    this.scan = new ScanClock(this.plan, this.profile.dwell, time);
+    this.scan = new ScanClock(this.plan, this.profile.dwell, time, this.profile.grace);
     this.input = new SwitchInput(this.profile);
     this.journal = new Journal(time);
     this.phase = 'running';
@@ -42,8 +54,8 @@ export class Practice {
     time = this.time(time);
     this.tick(time);
     if (!this.input.press(code, repeat, time)) return false;
-    this.scan.freeze(time);
-    this.note(time, 'down', {code});
+    const lock = this.scan.lockPress(time);
+    this.note(time, 'down', {code, ...(lock.grace ? {grace: graceDetail(lock)} : {})});
     return true;
   }
 
@@ -52,8 +64,10 @@ export class Practice {
     time = this.time(time);
     const stroke = this.input.release(code, time);
     if (!stroke) return false;
-    this.note(time, 'up', {code, ...stroke});
+    const grace = stroke.kind === 'short' ? graceDetail(this.scan.lock) : null;
+    this.note(time, 'up', {code, ...stroke, ...(grace ? {grace} : {})});
     if (stroke.kind === 'brief') {
+      // 过短按压不产生选择；恢复游标同时丢弃本次宽限锁定。
       this.scan.resume(time);
       this.note(time, 'brief', stroke);
       return true;
@@ -65,14 +79,15 @@ export class Practice {
       return true;
     }
     const action = this.scan.activate(time);
+    const actionGrace = graceDetail(action.grace);
     if (action.kind === 'enter') {
-      this.note(time, 'enter', {id: action.id});
+      this.note(time, 'enter', {id: action.id, ...(actionGrace ? {grace: actionGrace} : {})});
     } else {
       const goal = this.profile.targets[this.targetIndex] ?? null;
       const match = action.id === goal;
-      this.chosen.push({id: action.id, goal, match});
+      this.chosen.push({id: action.id, goal, match, ...(actionGrace ? {grace: actionGrace} : {})});
       if (match) this.targetIndex += 1;
-      this.note(time, 'select', {id: action.id, goal, match});
+      this.note(time, 'select', {id: action.id, goal, match, ...(actionGrace ? {grace: actionGrace} : {})});
     }
     return true;
   }
